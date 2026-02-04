@@ -53,14 +53,19 @@ def validate_file_path(path: str, name: str) -> None:
         print(f"Error: {name} file '{path}' does not exist.", file=sys.stderr)
         sys.exit(1)
 
-def process_case(case_number: str, fetcher: CaseFetcher, analyzer: CaseAnalyzer, sheet_writer: Optional[SheetWriter]):
-    """Process a single case: fetch, analyze, and write to sheet."""
+def process_case(case_number: str, fetcher: CaseFetcher, analyzer: CaseAnalyzer, sheet_writer: Optional[SheetWriter], write_to_sheet: bool = True):
+    """
+    Process a single case: fetch, analyze, and optionally write to sheet.
+    
+    Returns:
+        dict: The processed case data if successful, None otherwise.
+    """
     
     case_data = fetcher.fetch_single_case(case_number)
     
     if not case_data:
         logger.error(f"Could not fetch case {case_number}")
-        return
+        return None
 
     # Analyze with Gemini
     try:
@@ -70,14 +75,15 @@ def process_case(case_number: str, fetcher: CaseFetcher, analyzer: CaseAnalyzer,
         logger.error(f"Analysis failed: {e}")
         case_data['analysis_error'] = str(e)
     
-    # Write to Sheets if configured
-    if sheet_writer and 'analysis' in case_data:
+    # Write to Sheets if configured and requested
+    if write_to_sheet and sheet_writer and 'analysis' in case_data:
         try:
             sheet_writer.write_analysis(case_data)
         except Exception as e:
              logger.error(f"Failed to write to Google Sheets: {e}")
 
     print(json.dumps(case_data, indent=4, default=str))
+    return case_data
 
 def handle_case_command(args, fetcher: CaseFetcher, analyzer: CaseAnalyzer, sheet_writer: Optional[SheetWriter]):
     """Handle the 'case' subcommand logic."""
@@ -98,18 +104,34 @@ def handle_cases_command(args, fetcher: CaseFetcher, analyzer: CaseAnalyzer, she
              existing_cases = sheet_writer.get_existing_case_numbers()
              logger.info(f"Loaded {len(existing_cases)} existing cases from sheet.")
 
+        cases_to_write = []
+        BATCH_SIZE = 10
+
         for case_number in case_numbers:
             if sheet_writer and str(case_number) in existing_cases:
                 logger.info(f"Case {case_number} already exists in the sheet. Skipping.")
                 continue
 
             logger.info(f"Processing case: {case_number}")
-            process_case(case_number, fetcher, analyzer, sheet_writer)
+            case_data = process_case(case_number, fetcher, analyzer, sheet_writer, write_to_sheet=False)
+            
+            if case_data and 'analysis' in case_data:
+                cases_to_write.append(case_data)
+                
+                if sheet_writer and len(cases_to_write) >= BATCH_SIZE:
+                    logger.info(f"Batch limit reached. Writing {len(cases_to_write)} cases to sheet...")
+                    sheet_writer.batch_write_analysis(cases_to_write)
+                    cases_to_write = []
             
             # Since we processed this case, we can add it to our local set to avoid re-processing 
             # if the same case appears twice in the list for some reason.
             if sheet_writer:
                 existing_cases.add(str(case_number))
+
+        # Write any remaining cases
+        if sheet_writer and cases_to_write:
+            logger.info(f"Writing remaining {len(cases_to_write)} cases to sheet...")
+            sheet_writer.batch_write_analysis(cases_to_write)
 
     except Exception as e:
         logger.error(f"Failed to fetch or process cases: {e}")

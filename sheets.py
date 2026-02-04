@@ -1,6 +1,6 @@
 import gspread
 import logging
-from typing import Dict, Any
+from typing import Dict, Any, List
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +76,32 @@ class SheetWriter:
             ]
             self.worksheet.append_row(headers)
 
+    def _create_row_from_case(self, case_data: Dict[str, Any]) -> List[Any]:
+        """
+        Helper method to create a row for the spreadsheet from case data.
+        
+        Args:
+            case_data (Dict): The dictionary containing case data and analysis results.
+            
+        Returns:
+            List: A list of values representing a row in the spreadsheet.
+        """
+        analysis = case_data.get('analysis', {})
+        has_jiras = "Yes" if case_data.get('jiras') else "No"
+        case_number = case_data.get('caseNumber', '')
+        case_link = f'=HYPERLINK("https://access.redhat.com/support/cases/#/case/{case_number}", "{case_number}")'
+
+        return [
+            case_link,
+            case_data.get('summary', ''),
+            analysis.get('component', ''),
+            analysis.get('reason', ''),
+            analysis.get('explanation', ''),
+            has_jiras,
+            case_data.get('product', ''),
+            case_data.get('version', '')
+        ]
+
     def write_analysis(self, case_data: Dict[str, Any]):
         """
         Writes the case analysis to the Google Sheet.
@@ -85,36 +111,32 @@ class SheetWriter:
         """
         try:
             self.ensure_headers()
-            
-            # Fields:
-            # 1. The customer case number
-            # 2. Summary field
-            # 3. analysis.component
-            # 4. analysis.reason
-            # 5. analysis.explanation
-            # 6. Was there a jira ticket for engineering created?
-            # 7. product
-            # 8. productVersion
-            
-            analysis = case_data.get('analysis', {})
-            has_jiras = "Yes" if case_data.get('jiras') else "No"
-            case_number = case_data.get('caseNumber', '')
-            case_link = f'=HYPERLINK("https://access.redhat.com/support/cases/#/case/{case_number}", "{case_number}")'
-
-            row = [
-                case_link,
-                case_data.get('summary', ''),
-                analysis.get('component', ''),
-                analysis.get('reason', ''),
-                analysis.get('explanation', ''),
-                has_jiras,
-                case_data.get('product', ''),
-                case_data.get('version', '')
-            ]
+            row = self._create_row_from_case(case_data)
 
             self.worksheet.append_row(row, value_input_option='USER_ENTERED')
             logger.info(f"Successfully wrote case {case_data.get('caseNumber')} to sheet.")
 
         except Exception as e:
             logger.error(f"Failed to write to sheet: {e}")
+            raise
+
+    def batch_write_analysis(self, case_data_list: List[Dict[str, Any]]):
+        """
+        Writes a batch of case analyses to the Google Sheet.
+
+        Args:
+            case_data_list (List[Dict]): A list of dictionaries containing case data and analysis results.
+        """
+        if not case_data_list:
+            return
+
+        try:
+            self.ensure_headers()
+            rows = [self._create_row_from_case(case_data) for case_data in case_data_list]
+
+            self.worksheet.append_rows(rows, value_input_option='USER_ENTERED')
+            logger.info(f"Successfully batch wrote {len(rows)} cases to sheet.")
+
+        except Exception as e:
+            logger.error(f"Failed to batch write to sheet: {e}")
             raise
