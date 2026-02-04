@@ -16,11 +16,48 @@ class SheetWriter:
         try:
             self.gc = gspread.service_account(filename=service_account_path)
             self.sh = self.gc.open(spreadsheet_name)
-            self.worksheet = self.sh.sheet1  # Assuming writing to the first sheet
+            # Access the worksheet by name 'Sheet2'
+            self.worksheet = self.sh.worksheet("sheet2")
             logger.info(f"Connected to Google Sheet: {spreadsheet_name}")
         except Exception as e:
             logger.error(f"Failed to connect to Google Sheets: {e}")
             raise
+
+    def case_exists(self, case_number: str) -> bool:
+        """
+        Checks if a case number already exists in the first column of the worksheet.
+
+        Args:
+            case_number (str): The case number to check.
+
+        Returns:
+            bool: True if the case number exists, False otherwise.
+        """
+        try:
+            # Get all values from the first column (Case Number column)
+            existing_cases = self.worksheet.col_values(1)
+            return str(case_number) in existing_cases
+        except Exception as e:
+            logger.error(f"Failed to check if case exists: {e}")
+            return False
+
+    def ensure_headers(self):
+        """
+        Ensures that the worksheet has the correct headers if it is empty.
+        """
+        # If this is the first row, add headers
+        if not self.worksheet.row_values(1):
+            headers = [
+                "Case Number",
+                "Summary",
+                "Component",
+                "Reason",
+                "Explanation",
+                "Jira Ticket?",
+                "Product",
+                "Version"
+            ]
+            self.worksheet.append_row(headers)
 
     def write_analysis(self, case_data: Dict[str, Any]):
         """
@@ -30,7 +67,7 @@ class SheetWriter:
             case_data (Dict): The dictionary containing case data and analysis results.
         """
         try:
-            analysis = case_data.get('analysis', {})
+            self.ensure_headers()
             
             # Fields:
             # 1. The customer case number
@@ -42,10 +79,13 @@ class SheetWriter:
             # 7. product
             # 8. productVersion
             
+            analysis = case_data.get('analysis', {})
             has_jiras = "Yes" if case_data.get('jiras') else "No"
-            
+            case_number = case_data.get('caseNumber', '')
+            case_link = f'=HYPERLINK("https://access.redhat.com/support/cases/#/case/{case_number}", "{case_number}")'
+
             row = [
-                case_data.get('caseNumber', ''),
+                case_link,
                 case_data.get('summary', ''),
                 analysis.get('component', ''),
                 analysis.get('reason', ''),
@@ -55,7 +95,7 @@ class SheetWriter:
                 case_data.get('version', '')
             ]
 
-            self.worksheet.append_row(row)
+            self.worksheet.append_row(row, value_input_option='USER_ENTERED')
             logger.info(f"Successfully wrote case {case_data.get('caseNumber')} to sheet.")
 
         except Exception as e:
