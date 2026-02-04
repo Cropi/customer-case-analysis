@@ -93,13 +93,23 @@ def handle_cases_command(args, fetcher: CaseFetcher, analyzer: CaseAnalyzer, she
         print(f"DEBUG CASE LIST: {json.dumps(case_numbers, indent=4, default=str)}")
         logger.info(f"Found {len(case_numbers)} cases.")
         
+        existing_cases = set()
+        if sheet_writer:
+             existing_cases = sheet_writer.get_existing_case_numbers()
+             logger.info(f"Loaded {len(existing_cases)} existing cases from sheet.")
+
         for case_number in case_numbers:
-            if sheet_writer and sheet_writer.case_exists(case_number):
+            if sheet_writer and str(case_number) in existing_cases:
                 logger.info(f"Case {case_number} already exists in the sheet. Skipping.")
                 continue
 
             logger.info(f"Processing case: {case_number}")
             process_case(case_number, fetcher, analyzer, sheet_writer)
+            
+            # Since we processed this case, we can add it to our local set to avoid re-processing 
+            # if the same case appears twice in the list for some reason.
+            if sheet_writer:
+                existing_cases.add(str(case_number))
 
     except Exception as e:
         logger.error(f"Failed to fetch or process cases: {e}")

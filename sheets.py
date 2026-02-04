@@ -41,6 +41,23 @@ class SheetWriter:
             logger.error(f"Failed to check if case exists: {e}")
             return False
 
+    def get_existing_case_numbers(self) -> set:
+        """
+        Retrieves all case numbers currently in the spreadsheet.
+
+        Returns:
+            set: A set of case numbers (strings).
+        """
+        try:
+            # Get all values from the first column.
+            # col_values(1) returns the entire column including the header.
+            # We assume header is first, so we might get "Case Number" in the set, which is fine as it won't match a digit-only case number.
+            values = self.worksheet.col_values(1)
+            return set(str(v) for v in values)
+        except Exception as e:
+            logger.error(f"Failed to retrieve existing case numbers: {e}")
+            return set()
+
     def ensure_headers(self):
         """
         Ensures that the worksheet has the correct headers if it is empty.

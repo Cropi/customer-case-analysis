@@ -62,27 +62,42 @@ class CaseFetcher:
             solr_start = f"{start_date}T00:00:00Z"
             solr_end = f"{end_date}T23:59:59Z"
 
-            parameters = {
-                "fl": ["case_number", "case_summary", "case_status", "case_product"],
-                "start": 0,
-                "rows": 10,
-                "case_createdDate": f'[{solr_start} TO {solr_end}]',
-                "case_product": [product]
-            }
+            all_case_numbers = []
+            start = 0
+            rows = 100
 
-            response = self.api.search_cases(**parameters)
-            
-            # Extract case numbers from the response structure
-            # Structure: "response": { "docs": [ { "case_number": "...", ... }, ... ] }
-            docs = response.get("response", {}).get("docs", [])
-            
-            case_numbers = []
-            for doc in docs:
-                cn = doc.get("case_number")
-                if cn:
-                    case_numbers.append(cn)
+            while True:
+                parameters = {
+                    "fl": ["case_number", "case_summary", "case_status", "case_product"],
+                    "start": start,
+                    "rows": rows,
+                    "case_createdDate": f'[{solr_start} TO {solr_end}]',
+                    "case_product": [product]
+                }
+                
+                logger.info(f"Fetching batch starting at offset {start}...")
+                response = self.api.search_cases(**parameters)
+                
+                # Extract case numbers from the response structure
+                docs = response.get("response", {}).get("docs", [])
+                
+                if not docs:
+                    break
+
+                batch_count = 0
+                for doc in docs:
+                    cn = doc.get("case_number")
+                    if cn:
+                        all_case_numbers.append(cn)
+                        batch_count += 1
+                        
+                # If we received fewer rows than requested, we've reached the end
+                if len(docs) < rows:
+                    break
                     
-            return case_numbers
+                start += rows
+
+            return all_case_numbers
                 
         except Exception as e:
             logger.error(f"Failed to fetch cases: {e}")
