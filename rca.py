@@ -38,6 +38,12 @@ def parse_arguments():
     # Command: case
     parser_case = subparsers.add_parser("case", help="Fetch a single case")
     parser_case.add_argument("case_number", help="The case number to fetch")
+
+    # Command: cases
+    parser_cases = subparsers.add_parser("cases", help="Fetch multiple cases")
+    parser_cases.add_argument("start_date", help="Start date (YYYY-MM-DD)")
+    parser_cases.add_argument("end_date", help="End date (YYYY-MM-DD)")
+    parser_cases.add_argument("--product", required=True, help="Filter by product")
     
     return parser.parse_args()
 
@@ -47,12 +53,13 @@ def validate_file_path(path: str, name: str) -> None:
         print(f"Error: {name} file '{path}' does not exist.", file=sys.stderr)
         sys.exit(1)
 
-def handle_case_command(args, fetcher: CaseFetcher, analyzer: CaseAnalyzer, sheet_writer: Optional[SheetWriter]):
-    """Handle the 'case' subcommand logic."""
-    case_data = fetcher.fetch_single_case(args.case_number)
+def process_case(case_number: str, fetcher: CaseFetcher, analyzer: CaseAnalyzer, sheet_writer: Optional[SheetWriter]):
+    """Process a single case: fetch, analyze, and write to sheet."""
+    
+    case_data = fetcher.fetch_single_case(case_number)
     
     if not case_data:
-        logger.error(f"Could not fetch case {args.case_number}")
+        logger.error(f"Could not fetch case {case_number}")
         return
 
     # Analyze with Gemini
@@ -71,6 +78,31 @@ def handle_case_command(args, fetcher: CaseFetcher, analyzer: CaseAnalyzer, shee
              logger.error(f"Failed to write to Google Sheets: {e}")
 
     print(json.dumps(case_data, indent=4, default=str))
+
+def handle_case_command(args, fetcher: CaseFetcher, analyzer: CaseAnalyzer, sheet_writer: Optional[SheetWriter]):
+    """Handle the 'case' subcommand logic."""
+    if sheet_writer and sheet_writer.case_exists(args.case_number):
+         logger.info(f"Case {args.case_number} already exists in the sheet. Skipping.")
+         return
+    process_case(args.case_number, fetcher, analyzer, sheet_writer)
+
+def handle_cases_command(args, fetcher: CaseFetcher, analyzer: CaseAnalyzer, sheet_writer: Optional[SheetWriter]):
+    """Handle the 'cases' subcommand logic."""
+    try:
+        case_numbers = fetcher.fetch_cases(args.start_date, args.end_date, args.product)
+        print(f"DEBUG CASE LIST: {json.dumps(case_numbers, indent=4, default=str)}")
+        logger.info(f"Found {len(case_numbers)} cases.")
+        
+        for case_number in case_numbers:
+            if sheet_writer and sheet_writer.case_exists(case_number):
+                logger.info(f"Case {case_number} already exists in the sheet. Skipping.")
+                continue
+
+            logger.info(f"Processing case: {case_number}")
+            process_case(case_number, fetcher, analyzer, sheet_writer)
+
+    except Exception as e:
+        logger.error(f"Failed to fetch or process cases: {e}")
 
 def main():
     args = parse_arguments()
@@ -97,6 +129,8 @@ def main():
         # Dispatch commands
         if args.command == "case":
             handle_case_command(args, fetcher, analyzer, sheet_writer)
+        elif args.command == "cases":
+            handle_cases_command(args, fetcher, analyzer, sheet_writer)
             
     except Exception as e:
         logger.critical(f"Application failed: {e}")

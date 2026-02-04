@@ -1,6 +1,6 @@
 import os
 import logging
-from typing import Dict, Optional
+from typing import Dict, Optional, List, Any
 from hydra import HydraApi, RedHatSSOAuth, throw_if_no_token  # type: ignore
 from hydra.sso import get_offline_token
 
@@ -42,6 +42,51 @@ class CaseFetcher:
         except Exception as e:
             logger.error(f"Failed to initialize HydraApi: {e}")
             raise ConnectionError(f"Authentication failure or connection error: {e}")
+
+    def fetch_cases(self, start_date: str, end_date: str, product: str) -> List[str]:
+        """
+        Fetch cases created between start_date and end_date.
+        
+        Args:
+            start_date (str): Start date (YYYY-MM-DD).
+            end_date (str): End date (YYYY-MM-DD).
+            product (str): Product to filter by.
+            
+        Returns:
+            List[str]: List of case numbers.
+        """
+        logger.info(f"Fetching cases from {start_date} to {end_date} (product: {product})...")
+        try:
+            # Format dates for Solr: [YYYY-MM-DDTHH:MM:SSZ TO YYYY-MM-DDTHH:MM:SSZ]
+            # Assuming inputs are YYYY-MM-DD
+            solr_start = f"{start_date}T00:00:00Z"
+            solr_end = f"{end_date}T23:59:59Z"
+
+            parameters = {
+                "fl": ["case_number", "case_summary", "case_status", "case_product"],
+                "start": 0,
+                "rows": 10,
+                "case_createdDate": f'[{solr_start} TO {solr_end}]',
+                "case_product": [product]
+            }
+
+            response = self.api.search_cases(**parameters)
+            
+            # Extract case numbers from the response structure
+            # Structure: "response": { "docs": [ { "case_number": "...", ... }, ... ] }
+            docs = response.get("response", {}).get("docs", [])
+            
+            case_numbers = []
+            for doc in docs:
+                cn = doc.get("case_number")
+                if cn:
+                    case_numbers.append(cn)
+                    
+            return case_numbers
+                
+        except Exception as e:
+            logger.error(f"Failed to fetch cases: {e}")
+            return []
 
     def _extract_case_data(self, case, comments=None, jiras=None) -> Dict:
         """
