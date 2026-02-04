@@ -1,0 +1,102 @@
+import os
+import logging
+from typing import Dict, Optional
+from hydra import HydraApi, RedHatSSOAuth, throw_if_no_token  # type: ignore
+from hydra.sso import get_offline_token
+
+logger = logging.getLogger(__name__)
+
+class CaseFetcher:
+    def __init__(self, token_file_path: str):
+        """
+        Initialize the CaseFetcher with Red Hat Offline Token from a file.
+        
+        Args:
+            token_file_path (str): Path to the file containing the Red Hat SSO Offline Token.
+        """
+        if not token_file_path or not os.path.exists(token_file_path):
+            raise ValueError(f"Token file not found at: {token_file_path}")
+
+        try:
+            with open(token_file_path, 'r') as f:
+                offline_token = f.read().strip()
+        except IOError as e:
+            raise ValueError(f"Could not read token file: {e}")
+
+        try:
+            # Exchange offline token for access token
+            jwt = get_offline_token(offline_token)
+            
+            # Validation
+            throw_if_no_token(jwt)
+            
+            # Extract access token
+            access_token = jwt.get("access_token")
+            
+            # Initialize Authentication
+            auth = RedHatSSOAuth(access_token)
+            
+            # Initialize API
+            self.api = HydraApi(auth=auth)
+            
+        except Exception as e:
+            logger.error(f"Failed to initialize HydraApi: {e}")
+            raise ConnectionError(f"Authentication failure or connection error: {e}")
+
+    def _extract_case_data(self, case, comments=None) -> Dict:
+        """
+        Extract relevant fields from a raw case object.
+        
+        Args:
+            case: The raw case object returned by pyhydra.
+            comments: The list of comments for the case.
+            
+        Returns:
+            Dict: Extracted case data.
+        """
+        # Note: These field accessors are assumptions based on common API structures.
+        # They may need adjustment based on the actual pyhydra case object structure.
+        
+        return {
+            "status": getattr(case, 'status', None) or case.get('status'),
+            "product": getattr(case, 'product', None) or case.get('product'),
+            "version": getattr(case, 'version', None) or case.get('version'),
+            "caseType": getattr(case, 'caseType', None) or case.get('caseType'),
+            "caseNumber": getattr(case, 'caseNumber', None) or case.get('caseNumber'),
+            "isClosed": getattr(case, 'isClosed', None) or case.get('isClosed'),
+            "summary": getattr(case, 'summary', None) or case.get('summary'),
+            "description": getattr(case, 'description', None) or case.get('description'),
+            "tags": getattr(case, 'tags', None) or case.get('tags'),
+            "comments": comments
+        }
+
+    def fetch_single_case(self, case_number: str) -> Optional[Dict]:
+        """
+        Fetch a specific case by its ID.
+        
+        Args:
+            case_number (str): The case number to fetch.
+            
+        Returns:
+            Dict: processed case data or None if not found/error.
+        """
+        try:
+            logger.info(f"Fetching case {case_number}...")
+            # specific method name 'get_case' is assumed
+            case = self.api.get_case_details(case_number)
+            if not case:
+                logger.warning(f"Case {case_number} not found.")
+                return None
+            
+            # Fetch comments separately as requested
+            try:
+                comments = self.api.get_case_comments(case_number, include_bug_comments=True)
+            except Exception as e:
+                logger.warning(f"Could not fetch comments for case {case_number}: {e}")
+                comments = []
+
+            return self._extract_case_data(case, comments)
+        
+        except Exception as e:
+            logger.error(f"Error fetching case {case_number}: {e}")
+            return None
