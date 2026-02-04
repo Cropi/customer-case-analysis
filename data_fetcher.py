@@ -43,20 +43,20 @@ class CaseFetcher:
             logger.error(f"Failed to initialize HydraApi: {e}")
             raise ConnectionError(f"Authentication failure or connection error: {e}")
 
-    def _extract_case_data(self, case, comments=None) -> Dict:
+    def _extract_case_data(self, case, comments=None, jiras=None) -> Dict:
         """
         Extract relevant fields from a raw case object.
         
         Args:
             case: The raw case object returned by pyhydra.
             comments: The list of comments for the case.
+            jiras: The list of Jiras for the case.
             
         Returns:
             Dict: Extracted case data.
         """
         # Note: These field accessors are assumptions based on common API structures.
         # They may need adjustment based on the actual pyhydra case object structure.
-        
         return {
             "status": getattr(case, 'status', None) or case.get('status'),
             "product": getattr(case, 'product', None) or case.get('product'),
@@ -67,7 +67,8 @@ class CaseFetcher:
             "summary": getattr(case, 'summary', None) or case.get('summary'),
             "description": getattr(case, 'description', None) or case.get('description'),
             "tags": getattr(case, 'tags', None) or case.get('tags'),
-            "comments": comments
+            "comments": comments,
+            "jiras": jiras
         }
 
     def fetch_single_case(self, case_number: str) -> Optional[Dict]:
@@ -95,7 +96,14 @@ class CaseFetcher:
                 logger.warning(f"Could not fetch comments for case {case_number}: {e}")
                 comments = []
 
-            return self._extract_case_data(case, comments)
+            # Fetch external trackers (Jiras)
+            try:
+                jiras = self.api.get_case_jiras(case_number)
+            except Exception as e:
+                logger.warning(f"Could not fetch jiras for case {case_number}: {e}")
+                jiras = []
+
+            return self._extract_case_data(case, comments, jiras)
         
         except Exception as e:
             logger.error(f"Error fetching case {case_number}: {e}")
