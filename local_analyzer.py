@@ -48,8 +48,9 @@ class LocalAnalyzer:
         
         comments_str = ""
         if isinstance(comments, list):
-             # Extract comment_body from each comment
-             comments_str = "\n".join(str(c.get('comment_body', '')) for c in comments if isinstance(c, dict))
+             # Extract comment_body from the first 5 comments (assuming they are sorted most recent first)
+             recent_comments = comments[:5]
+             comments_str = "\n".join(str(c.get('comment_body', '')) for c in recent_comments if isinstance(c, dict))
         else:
              comments_str = str(comments)
 
@@ -61,7 +62,10 @@ class LocalAnalyzer:
         }
 
     def _create_prompt(self, preprocessed_data: Dict[str, str]) -> str:
-        return f"""
+        case_summary = preprocessed_data.get('case_summary', 'N/A')
+        
+        if case_summary and case_summary != 'N/A' and case_summary.strip():
+            return f"""
 Analyze the following RHEL support case to identify the affected component and explain the problem.
 
 SUMMARY:
@@ -69,6 +73,13 @@ SUMMARY:
 
 CASE SUMMARY:
 {preprocessed_data['case_summary']}
+"""
+        else:
+            return f"""
+Analyze the following RHEL support case to identify the affected component and explain the problem.
+
+SUMMARY:
+{preprocessed_data['summary']}
 
 DESCRIPTION:
 {preprocessed_data['description']}

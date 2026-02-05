@@ -5,20 +5,21 @@ from typing import Dict, Any, List
 logger = logging.getLogger(__name__)
 
 class SheetWriter:
-    def __init__(self, service_account_path: str, spreadsheet_name: str = "RHEL Case Analysis Report"):
+    def __init__(self, service_account_path: str, spreadsheet_name: str = "RHEL Case Analysis Report", worksheet_name: str = "llama3"):
         """
         Initialize the Google Sheet Writer.
 
         Args:
             service_account_path (str): Path to the service account JSON file.
             spreadsheet_name (str): The name of the spreadsheet to open.
+            worksheet_name (str): The name of the worksheet to open.
         """
         try:
             self.gc = gspread.service_account(filename=service_account_path)
             self.sh = self.gc.open(spreadsheet_name)
-            # Access the worksheet by name 'llama3'
-            self.worksheet = self.sh.worksheet("llama3")
-            logger.info(f"Connected to Google Sheet: {spreadsheet_name}")
+            # Access the worksheet by name
+            self.worksheet = self.sh.worksheet(worksheet_name)
+            logger.info(f"Connected to Google Sheet: {spreadsheet_name} -> {worksheet_name}")
         except Exception as e:
             logger.error(f"Failed to connect to Google Sheets: {e}")
             raise

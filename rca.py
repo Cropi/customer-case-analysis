@@ -32,6 +32,16 @@ def parse_arguments():
         "--service-account",
         help="Path to the Google Service Account JSON file for Sheets integration"
     )
+    parser.add_argument(
+        "--spreadsheet-name",
+        default="RHEL Case Analysis Report",
+        help="The name of the Google Spreadsheet to write to"
+    )
+    parser.add_argument(
+        "--worksheet-name",
+        default="llama3",
+        help="The name of the worksheet inside the spreadsheet"
+    )
     
     subparsers = parser.add_subparsers(dest="command", required=True)
     
@@ -106,7 +116,7 @@ def handle_cases_command(args, fetcher: CaseFetcher, analyzer: LocalAnalyzer, sh
              logger.info(f"Loaded {len(existing_cases)} existing cases from sheet.")
 
         cases_to_write = []
-        BATCH_SIZE = 10
+        BATCH_SIZE = 1
 
         for case_number in case_numbers:
             if sheet_writer and str(case_number) in existing_cases:
@@ -157,7 +167,11 @@ def main():
         sheet_writer = None
         if args.service_account:
             try:
-                sheet_writer = SheetWriter(service_account_path=args.service_account)
+                sheet_writer = SheetWriter(
+                    service_account_path=args.service_account,
+                    spreadsheet_name=args.spreadsheet_name,
+                    worksheet_name=args.worksheet_name
+                )
             except Exception as e:
                 logger.error(f"Failed to initialize SheetWriter: {e}")
                 # We can continue without writing to sheets if it fails
