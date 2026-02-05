@@ -125,6 +125,7 @@ class CaseFetcher:
             "caseNumber": getattr(case, 'caseNumber', None) or case.get('caseNumber'),
             "isClosed": getattr(case, 'isClosed', None) or case.get('isClosed'),
             "summary": getattr(case, 'summary', None) or case.get('summary'),
+            "caseSummary": getattr(case, 'caseSummary', None) or case.get('caseSummary'),
             "description": getattr(case, 'description', None) or case.get('description'),
             "tags": getattr(case, 'tags', None) or case.get('tags'),
             "comments": comments,
@@ -148,7 +149,6 @@ class CaseFetcher:
             if not case:
                 logger.warning(f"Case {case_number} not found.")
                 return None
-            
             # Fetch comments separately as requested
             try:
                 comments = self.api.get_case_comments(case_number, include_bug_comments=True)

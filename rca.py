@@ -62,6 +62,7 @@ def process_case(case_number: str, fetcher: CaseFetcher, analyzer: LocalAnalyzer
     """
     
     case_data = fetcher.fetch_single_case(case_number)
+    # print(f"DEBUG FETCHED CASE DATA:\n{json.dumps(case_data, indent=2, default=str)}\n")
     
     if not case_data:
         logger.error(f"Could not fetch case {case_number}")

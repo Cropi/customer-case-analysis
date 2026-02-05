@@ -16,8 +16,8 @@ class SheetWriter:
         try:
             self.gc = gspread.service_account(filename=service_account_path)
             self.sh = self.gc.open(spreadsheet_name)
-            # Access the worksheet by name 'Sheet2'
-            self.worksheet = self.sh.worksheet("sheet2")
+            # Access the worksheet by name 'llama3'
+            self.worksheet = self.sh.worksheet("llama3")
             logger.info(f"Connected to Google Sheet: {spreadsheet_name}")
         except Exception as e:
             logger.error(f"Failed to connect to Google Sheets: {e}")
