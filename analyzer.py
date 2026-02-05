@@ -24,7 +24,7 @@ class AnalysisResult(BaseModel):
     new_reason_suggestion: Optional[str] = Field(description="If reason is 'other', suggest a new short category label (snake_case). Otherwise null.")
     explanation: str = Field(description="A 2-3 sentence explanation citing specific evidence from the case summary or comments that supports the chosen component and reason.")
 
-class CaseAnalyzer:
+class GeminiAnalyzer:
     def __init__(self, api_key_path: str):
         """
         Initialize the Gemini Analyzer.

@@ -5,7 +5,7 @@ import os
 import logging
 from typing import Optional
 from data_fetcher import CaseFetcher
-from analyzer import CaseAnalyzer
+from local_analyzer import LocalAnalyzer
 from sheets import SheetWriter
 
 # Configure logging
@@ -25,8 +25,8 @@ def parse_arguments():
     )
     parser.add_argument(
         "--gemini-api-key", 
-        required=True,
-        help="Path to the file containing Google Gemini API Key for analysis"
+        required=False,
+        help="Path to the file containing Google Gemini API Key for analysis (Optional for local analysis)"
     )
     parser.add_argument(
         "--service-account",
@@ -53,7 +53,7 @@ def validate_file_path(path: str, name: str) -> None:
         print(f"Error: {name} file '{path}' does not exist.", file=sys.stderr)
         sys.exit(1)
 
-def process_case(case_number: str, fetcher: CaseFetcher, analyzer: CaseAnalyzer, sheet_writer: Optional[SheetWriter], write_to_sheet: bool = True):
+def process_case(case_number: str, fetcher: CaseFetcher, analyzer: LocalAnalyzer, sheet_writer: Optional[SheetWriter], write_to_sheet: bool = True):
     """
     Process a single case: fetch, analyze, and optionally write to sheet.
     
@@ -85,14 +85,14 @@ def process_case(case_number: str, fetcher: CaseFetcher, analyzer: CaseAnalyzer,
     print(json.dumps(case_data, indent=4, default=str))
     return case_data
 
-def handle_case_command(args, fetcher: CaseFetcher, analyzer: CaseAnalyzer, sheet_writer: Optional[SheetWriter]):
+def handle_case_command(args, fetcher: CaseFetcher, analyzer: LocalAnalyzer, sheet_writer: Optional[SheetWriter]):
     """Handle the 'case' subcommand logic."""
     if sheet_writer and sheet_writer.case_exists(args.case_number):
          logger.info(f"Case {args.case_number} already exists in the sheet. Skipping.")
          return
     process_case(args.case_number, fetcher, analyzer, sheet_writer)
 
-def handle_cases_command(args, fetcher: CaseFetcher, analyzer: CaseAnalyzer, sheet_writer: Optional[SheetWriter]):
+def handle_cases_command(args, fetcher: CaseFetcher, analyzer: LocalAnalyzer, sheet_writer: Optional[SheetWriter]):
     """Handle the 'cases' subcommand logic."""
     try:
         case_numbers = fetcher.fetch_cases(args.start_date, args.end_date, args.product)
@@ -141,14 +141,17 @@ def main():
     
     # Validate file paths
     validate_file_path(args.sso_offline_token, "SSO Token")
-    validate_file_path(args.gemini_api_key, "Gemini API Key")
+    if args.gemini_api_key:
+        validate_file_path(args.gemini_api_key, "Gemini API Key")
+
     if args.service_account:
         validate_file_path(args.service_account, "Service Account")
     
     try:
         # Initialize Components
         fetcher = CaseFetcher(token_file_path=args.sso_offline_token)
-        analyzer = CaseAnalyzer(api_key_path=args.gemini_api_key)
+        # analyzer = CaseAnalyzer(api_key_path=args.gemini_api_key)
+        analyzer = LocalAnalyzer()
         
         sheet_writer = None
         if args.service_account:

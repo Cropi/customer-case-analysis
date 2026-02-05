@@ -1,0 +1,14 @@
+# --- Core Framework ---
+pydantic>=2.0.0
+python-dotenv
+
+# --- Data Ingestion (Internal Red Hat) ---
+# Installs directly from the internal GitLab branch
+git+https://gitlab.cee.redhat.com/jsantos/pyhydra.git@offline_token
+
+# --- Analysis (Gemini / Ollama) ---
+google-genai
+requests
+
+# --- Reporting (Google Sheets) ---
+gspread>=6.0.0
