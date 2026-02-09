@@ -26,7 +26,7 @@ class LocalAnalyzer:
         Your task is to analyze the provided support case content (Description and Comments) to identify the affected technical component and explain the core issue.
         
         Output must be a valid JSON object with the following fields:
-        1. "component": List all affected RHEL components, including the root cause component and any components showing symptoms. Return a space-separated list (e.g. "kernel systemd sssd"). If unknown, use 'unknown'.
+        1. "component": The specific RHEL component involved (e.g., systemd, fapolicyd, kernel, sudo, NetworkManager, sssd, glibc, coreutils, util-linux, dnf, rpm, subscription-manager, SElinux, podman). Ideally one component, but return a space-separated list if multiple are involved. If unknown, use 'unknown'.
         2. "explanation": A 2-4 sentence explanation of the technical problem and what was the root cause, based on the provided information.
         3. "reason": The broad category of the issue (e.g., 'config_error', 'bug_product', 'doc_issue', 'environment', 'other').
         """
@@ -92,7 +92,7 @@ COMMENTS (Technical interaction):
         preprocessed = self._preprocess_case_data(case_data)
         
         payload = {
-            "model": "llama3",
+            "model": "llama3.1",
             "system": self.system_instruction,
             "prompt": self._create_prompt(preprocessed),
             "format": "json",
