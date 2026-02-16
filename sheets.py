@@ -26,7 +26,7 @@ class SheetWriter:
             self.worksheet = self.sh.worksheet(worksheet_name)
             logger.info(f"Connected to Google Sheet: {spreadsheet_name} -> {worksheet_name}")
             
-            # Ensure Category column (index 1) is wider
+            # Ensure Reason column (index 1) is wider
             self._set_column_width(1, 200)
 
         except Exception as e:
@@ -35,7 +35,7 @@ class SheetWriter:
 
     def case_exists(self, case_number: str) -> bool:
         """
-        Checks if a case number already exists in the fourth column of the worksheet.
+        Checks if a case number already exists in the Case Number column (column 3).
 
         Args:
             case_number (str): The case number to check.
@@ -44,8 +44,7 @@ class SheetWriter:
             bool: True if the case number exists, False otherwise.
         """
         try:
-            # Get all values from the fourth column (Case Number column)
-            existing_cases = self.worksheet.col_values(4)
+            existing_cases = self.worksheet.col_values(3)
             return str(case_number) in existing_cases
         except Exception as e:
             logger.error(f"Failed to check if case exists: {e}")
@@ -59,8 +58,7 @@ class SheetWriter:
             set: A set of case numbers (strings).
         """
         try:
-            # Get all values from the fourth column.
-            values = self.worksheet.col_values(4)
+            values = self.worksheet.col_values(3)
             return set(str(v) for v in values)
         except Exception as e:
             logger.error(f"Failed to retrieve existing case numbers: {e}")
@@ -70,55 +68,20 @@ class SheetWriter:
         """
         Ensures that the worksheet has the correct headers if it is empty.
         """
-        # If this is the first row, add headers
         if not self.worksheet.row_values(1):
             headers = [
                 "Component",
-                "Category",
-                "SBR Group",
+                "Reason",
                 "Case Number",
+                "SBR Group",
                 "Summary",
-                "Description",
                 "Product",
                 "Version",
                 "Jiras",
                 "Tags"
             ]
-            # Add headers for comments 1-10
-            for i in range(1, 11):
-                headers.append(f"Comment {i}")
             self.worksheet.append_row(headers)
             self.worksheet.freeze(rows=1)
-
-    def _format_comments(self, comments: List[Any]) -> List[str]:
-        """Format comments for the spreadsheet."""
-        comment_texts = []
-        for c in comments:
-            date = ""
-            c_type = ""
-            body = ""
-            
-            if isinstance(c, dict):
-                date = c.get('create_date', '')
-                c_type = c.get('createdByType', '')
-                body = c.get('comment_body', '')
-            else:
-                date = getattr(c, 'create_date', '')
-                c_type = getattr(c, 'createdByType', '')
-                body = getattr(c, 'comment_body', '')
-
-            # Remove empty lines from body
-            if body and isinstance(body, str):
-                body = "\n".join([line for line in body.splitlines() if line.strip()])
-
-            text = f"Date: {date}\nType: {c_type}\n\n{body}"
-            comment_texts.append(text)
-            
-        # Pad with empty strings up to 10 comments
-        while len(comment_texts) < 10:
-            comment_texts.append("")
-        
-        return comment_texts[:10]
 
     def _format_jiras(self, jiras: Any) -> str:
         """Format Jiras with hyperlinks."""
@@ -163,47 +126,34 @@ class SheetWriter:
             return ", ".join([str(t) for t in tags])
         return str(tags) if tags else ""
 
-    def _get_ai_component_formula(self) -> str:
-        prompt = 'Analyze the support case data in this row. Identify the specific RHEL package that is actually at fault, such as kernel-sched, openssl, systemd, etc. Ideally return a single component name, but if multiple components are clearly at fault, return them as a comma-separated list. Return only the component name(s) as plain text without punctuation.'
-        return f'=AI("{prompt}")'
-
-    def _get_ai_category_formula(self) -> str:
-        prompt = 'Classify the root cause of this support case by choosing exactly one label from this specific list: regression, software_bug_new, security_vulnerability_cve, performance_scalability, documentation_error_omission, knowledge_base_kcs_gap, user_misconfiguration, third_party_integration, environmental_hardware, upgrade_migration_failure, packaging_dependency_conflict. Return only the chosen label as plain text. Do not invent new labels and do not use bullet points.'
-        return f'=AI("{prompt}")'
-
     def _create_row_from_case(self, case_data: Dict[str, Any]) -> List[Any]:
         """
         Helper method to create a row for the spreadsheet from case data.
-        
+
         Args:
-            case_data (Dict): The dictionary containing case data.
-            
+            case_data (Dict): The dictionary containing case data with analysis results.
+
         Returns:
             List: A list of values representing a row in the spreadsheet.
         """
         case_number = case_data.get('caseNumber', '')
         case_link = f'=HYPERLINK("https://access.redhat.com/support/cases/#/case/{case_number}", "{case_number}")'
-        
-        comment_texts = self._format_comments(case_data.get('comments', []))
+
         jiras_str = self._format_jiras(case_data.get('jiras', []))
         tags_str = self._format_tags(case_data.get('tags', []))
 
         row = [
-            self._get_ai_component_formula(),
-            self._get_ai_category_formula(),
-            case_data.get('sbrGroup', ''),
+            case_data.get('component', 'unknown'),
+            case_data.get('reason', 'unknown'),
             case_link,
+            case_data.get('sbrGroup', ''),
             case_data.get('summary', ''),
-            case_data.get('description', ''),
             case_data.get('product', ''),
             case_data.get('version', ''),
             jiras_str,
             tags_str
         ]
-        
-        # Add the first 10 comments
-        row.extend(comment_texts)
-        
+
         return row
 
     def _set_column_width(self, col_index: int, width: int):
@@ -267,10 +217,7 @@ class SheetWriter:
             self.ensure_headers()
             
             # Determine insertion point (0-based index)
-            # col_values(4) corresponds to the Case Number column.
-            # The length gives us the number of rows currently occupied.
-            # The next row index is exactly this length.
-            start_index = len(self.worksheet.col_values(4))
+            start_index = len(self.worksheet.col_values(3))
             
             row = self._create_row_from_case(case_data)
             self.worksheet.append_row(row, value_input_option='USER_ENTERED')
@@ -299,7 +246,7 @@ class SheetWriter:
             self.ensure_headers()
             
             # Determine insertion point
-            start_index = len(self.worksheet.col_values(4))
+            start_index = len(self.worksheet.col_values(3))
             
             rows = [self._create_row_from_case(case_data) for case_data in case_data_list]
             self.worksheet.append_rows(rows, value_input_option='USER_ENTERED')

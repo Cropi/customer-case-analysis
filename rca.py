@@ -5,6 +5,7 @@ import os
 import logging
 from typing import Optional
 from data_fetcher import CaseFetcher
+from local_analyzer import LocalAnalyzer
 from sheets import SheetWriter
 
 # Configure logging
@@ -39,6 +40,17 @@ def parse_arguments():
     )
     
     parser.add_argument(
+        "--model",
+        default="llama3.1",
+        help="Ollama model to use for analysis (default: llama3.1)"
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=11434,
+        help="Ollama server port (default: 11434)"
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Print detailed case output to stdout"
@@ -64,32 +76,42 @@ def validate_file_path(path: str, name: str) -> None:
         print(f"Error: {name} file '{path}' does not exist.", file=sys.stderr)
         sys.exit(1)
 
-def process_case(case_number: str, fetcher: CaseFetcher, verbose: bool = False):
+def process_case(case_number: str, fetcher: CaseFetcher, analyzer: LocalAnalyzer, verbose: bool = False):
     """
-    Process a single case: fetch and analyze.
-    
+    Process a single case: fetch, analyze with local LLM, and return enriched data.
+
     Returns:
-        dict: The processed case data if successful, None otherwise.
+        dict: The processed case data with analysis results if successful, None otherwise.
     """
-    
+
     case_data = fetcher.fetch_single_case(case_number)
-    # print(f"DEBUG FETCHED CASE DATA:\n{json.dumps(case_data, indent=2, default=str)}\n")
-    
+
     if not case_data:
         logger.error(f"Could not fetch case {case_number}")
         return None
+
+    # Analyze the case with local Ollama LLM
+    try:
+        analysis = analyzer.analyze_case(case_data)
+        case_data['component'] = analysis.get('component', 'unknown')
+        case_data['reason'] = analysis.get('reason', 'unknown')
+        logger.info(f"Case {case_number} analyzed: component={case_data['component']}, reason={case_data['reason']}")
+    except Exception as e:
+        logger.error(f"Failed to analyze case {case_number}: {e}")
+        case_data['component'] = 'error'
+        case_data['reason'] = 'analysis_failed'
 
     if verbose:
         print(json.dumps(case_data, indent=4, default=str))
     return case_data
 
-def handle_case_command(args, fetcher: CaseFetcher, sheet_writer: SheetWriter):
+def handle_case_command(args, fetcher: CaseFetcher, analyzer: LocalAnalyzer, sheet_writer: SheetWriter):
     """Handle the 'case' subcommand logic."""
     if sheet_writer.case_exists(args.case_number):
          logger.info(f"Case {args.case_number} already exists in the sheet. Skipping.")
          return
-    
-    case_data = process_case(args.case_number, fetcher, verbose=args.verbose)
+
+    case_data = process_case(args.case_number, fetcher, analyzer, verbose=args.verbose)
     
     # Write to Sheets
     if case_data:
@@ -98,14 +120,14 @@ def handle_case_command(args, fetcher: CaseFetcher, sheet_writer: SheetWriter):
         except Exception as e:
              logger.error(f"Failed to write to Google Sheets: {e}")
 
-def handle_cases_command(args, fetcher: CaseFetcher, sheet_writer: SheetWriter):
+def handle_cases_command(args, fetcher: CaseFetcher, analyzer: LocalAnalyzer, sheet_writer: SheetWriter):
     """Handle the 'cases' subcommand logic."""
     try:
         case_numbers = fetcher.fetch_cases(args.start_date, args.end_date, args.product)
         if args.verbose:
             print(f"DEBUG CASE LIST: {json.dumps(case_numbers, indent=4, default=str)}")
         logger.info(f"Found {len(case_numbers)} cases.")
-        
+
         existing_cases = sheet_writer.get_existing_case_numbers()
         logger.info(f"Loaded {len(existing_cases)} existing cases from sheet.")
 
@@ -119,7 +141,7 @@ def handle_cases_command(args, fetcher: CaseFetcher, sheet_writer: SheetWriter):
                 continue
 
             logger.info(f"Processing case: {case_number}")
-            case_data = process_case(case_number, fetcher, verbose=args.verbose)
+            case_data = process_case(case_number, fetcher, analyzer, verbose=args.verbose)
             
             if case_data:
                 cases_to_write.append(case_data)
@@ -153,17 +175,18 @@ def main():
     try:
         # Initialize Components
         fetcher = CaseFetcher(token_file_path=args.sso_offline_token)
+        analyzer = LocalAnalyzer(model=args.model, port=args.port)
         sheet_writer = SheetWriter(
             service_account_path=args.service_account,
             spreadsheet_name=args.spreadsheet_name,
             worksheet_name=args.worksheet_name
         )
-        
+
         # Dispatch commands
         if args.command == "case":
-            handle_case_command(args, fetcher, sheet_writer)
+            handle_case_command(args, fetcher, analyzer, sheet_writer)
         elif args.command == "cases":
-            handle_cases_command(args, fetcher, sheet_writer)
+            handle_cases_command(args, fetcher, analyzer, sheet_writer)
             
     except Exception as e:
         logger.critical(f"Application failed: {e}")
