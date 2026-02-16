@@ -1,93 +1,86 @@
 # Root Cause Analysis
 
+CLI tool that fetches Red Hat customer support cases from the Hydra API, analyzes each case with a local Ollama LLM to identify the affected RHEL component and root-cause category, and writes the results to a Google Sheet.
 
+## Prerequisites
 
-## Getting started
-
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
-
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
-
-```
-cd existing_repo
-git remote add origin https://gitlab.cee.redhat.com/alakatos/root-cause-analysis.git
-git branch -M main
-git push -uf origin main
-```
-
-## Integrate with your tools
-
-- [ ] [Set up project integrations](https://gitlab.cee.redhat.com/alakatos/root-cause-analysis/-/settings/integrations)
-
-## Collaborate with your team
-
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
-
-## Test and Deploy
-
-Use the built-in continuous integration in GitLab.
-
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
-
-***
-
-# Editing this README
-
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
-
-## Suggestions for a good README
-
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+- Python 3.10+
+- [Ollama](https://ollama.com/) running locally with a pulled model (default: `llama3.1`)
+- Red Hat SSO offline token (saved to a file)
+- Google Cloud service account JSON with access to the target spreadsheet
 
 ## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+
+```bash
+python -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+```
+
+The `pyhydra` dependency is installed from the internal Red Hat GitLab, so you need network access to `gitlab.cee.redhat.com`.
 
 ## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+The tool has two commands: `case` (single case) and `cases` (batch by date range).
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+### Process a single case
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+```bash
+python rca.py \
+  --sso-offline-token /path/to/token \
+  --service-account /path/to/service-account.json \
+  case 01234567
+```
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+### Process cases in a date range
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+```bash
+python rca.py \
+  --sso-offline-token /path/to/token \
+  --service-account /path/to/service-account.json \
+  cases 2025-01-01 2025-01-31 --product "Red Hat Enterprise Linux"
+```
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+### Global options
 
-## License
-For open source projects, say how it is licensed.
+| Flag | Default | Description |
+|---|---|---|
+| `--sso-offline-token` | *(required)* | Path to file containing the Red Hat SSO offline token |
+| `--service-account` | *(required)* | Path to Google service account JSON file |
+| `--spreadsheet-name` | `RHEL Case Analysis Report` | Name of the Google Spreadsheet |
+| `--worksheet-name` | `llama3` | Worksheet tab name inside the spreadsheet |
+| `--model` | `llama3.1` | Ollama model to use for analysis |
+| `--port` | `11434` | Ollama server port |
+| `--verbose` | off | Print full case JSON to stdout |
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+## How it works
+
+1. **Fetch** -- `data_fetcher.py` authenticates with the Red Hat SSO token and queries the Hydra API for case details, comments, and linked Jiras.
+2. **Analyze** -- `local_analyzer.py` sends the case summary, description, and all comments to the local Ollama model. The model returns a JSON object with two fields:
+   - `component` -- the affected RHEL component (e.g. `kernel`, `systemd`, `NetworkManager`)
+   - `reason` -- root-cause category (`config_error`, `bug_product`, `doc_issue`, `environment`, `other`)
+3. **Write** -- `sheets.py` appends one row per case to Google Sheets. Duplicate cases are skipped automatically. Batch processing writes in groups of 100.
+
+## Spreadsheet columns
+
+| Column | Source |
+|---|---|
+| Component | Local LLM analysis |
+| Reason | Local LLM analysis |
+| Case Number | Hydra (hyperlinked to Red Hat support portal) |
+| SBR Group | Hydra |
+| Summary | Hydra |
+| Product | Hydra |
+| Version | Hydra |
+| Jiras | Hydra (hyperlinked to issues.redhat.com) |
+| Tags | Hydra |
+
+## Project structure
+
+```
+rca.py              # CLI entry point and orchestration
+data_fetcher.py     # Red Hat Hydra API client (cases, comments, Jiras)
+local_analyzer.py   # Ollama LLM integration for case analysis
+sheets.py           # Google Sheets writer
+requirements.txt    # Python dependencies
+```
