@@ -1,5 +1,6 @@
 import os
 import logging
+import json
 from typing import Dict, Optional, List, Any
 from hydra import HydraApi, RedHatSSOAuth, throw_if_no_token  # type: ignore
 from hydra.sso import get_offline_token
@@ -64,15 +65,16 @@ class CaseFetcher:
 
             all_case_numbers = []
             start = 0
-            rows = 100
+            rows = 500
 
             while True:
                 parameters = {
-                    "fl": ["case_number", "case_summary", "case_status", "case_product"],
+                    "fl": ["case_number"],
                     "start": start,
                     "rows": rows,
                     "case_createdDate": f'[{solr_start} TO {solr_end}]',
-                    "case_product": [product]
+                    "case_product": [product],
+                    "case_language": ["en"]
                 }
                 
                 logger.info(f"Fetching batch starting at offset {start}...")
@@ -126,6 +128,7 @@ class CaseFetcher:
             "isClosed": getattr(case, 'isClosed', None) or case.get('isClosed'),
             "summary": getattr(case, 'summary', None) or case.get('summary'),
             "caseSummary": getattr(case, 'caseSummary', None) or case.get('caseSummary'),
+            "sbrGroup": getattr(case, 'sbrGroup', None) or case.get('sbrGroup'),
             "description": getattr(case, 'description', None) or case.get('description'),
             "tags": getattr(case, 'tags', None) or case.get('tags'),
             "comments": comments,
@@ -146,6 +149,10 @@ class CaseFetcher:
             logger.info(f"Fetching case {case_number}...")
             # specific method name 'get_case' is assumed
             case = self.api.get_case_details(case_number)
+            # print(f"{json.dumps(case, indent=2, default=str)}\n")
+            # print(getattr(case, 'sbrGroup', None) or case.get('sbrGroup'))
+            # return None
+            
             if not case:
                 logger.warning(f"Case {case_number} not found.")
                 return None

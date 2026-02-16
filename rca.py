@@ -5,7 +5,6 @@ import os
 import logging
 from typing import Optional
 from data_fetcher import CaseFetcher
-from local_analyzer import LocalAnalyzer
 from sheets import SheetWriter
 
 # Configure logging
@@ -24,12 +23,8 @@ def parse_arguments():
         help="Path to the file containing the Red Hat SSO Offline Token"
     )
     parser.add_argument(
-        "--gemini-api-key", 
-        required=False,
-        help="Path to the file containing Google Gemini API Key for analysis (Optional for local analysis)"
-    )
-    parser.add_argument(
         "--service-account",
+        required=True,
         help="Path to the Google Service Account JSON file for Sheets integration"
     )
     parser.add_argument(
@@ -41,6 +36,12 @@ def parse_arguments():
         "--worksheet-name",
         default="llama3",
         help="The name of the worksheet inside the spreadsheet"
+    )
+    
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Print detailed case output to stdout"
     )
     
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -63,9 +64,9 @@ def validate_file_path(path: str, name: str) -> None:
         print(f"Error: {name} file '{path}' does not exist.", file=sys.stderr)
         sys.exit(1)
 
-def process_case(case_number: str, fetcher: CaseFetcher, analyzer: LocalAnalyzer, sheet_writer: Optional[SheetWriter], write_to_sheet: bool = True):
+def process_case(case_number: str, fetcher: CaseFetcher, verbose: bool = False):
     """
-    Process a single case: fetch, analyze, and optionally write to sheet.
+    Process a single case: fetch and analyze.
     
     Returns:
         dict: The processed case data if successful, None otherwise.
@@ -78,71 +79,66 @@ def process_case(case_number: str, fetcher: CaseFetcher, analyzer: LocalAnalyzer
         logger.error(f"Could not fetch case {case_number}")
         return None
 
-    # Analyze with Gemini
-    try:
-        analysis_result = analyzer.analyze_case(case_data)
-        case_data['analysis'] = analysis_result
-    except Exception as e:
-        logger.error(f"Analysis failed: {e}")
-        case_data['analysis_error'] = str(e)
+    if verbose:
+        print(json.dumps(case_data, indent=4, default=str))
+    return case_data
+
+def handle_case_command(args, fetcher: CaseFetcher, sheet_writer: SheetWriter):
+    """Handle the 'case' subcommand logic."""
+    if sheet_writer.case_exists(args.case_number):
+         logger.info(f"Case {args.case_number} already exists in the sheet. Skipping.")
+         return
     
-    # Write to Sheets if configured and requested
-    if write_to_sheet and sheet_writer and 'analysis' in case_data:
+    case_data = process_case(args.case_number, fetcher, verbose=args.verbose)
+    
+    # Write to Sheets
+    if case_data:
         try:
             sheet_writer.write_analysis(case_data)
         except Exception as e:
              logger.error(f"Failed to write to Google Sheets: {e}")
 
-    print(json.dumps(case_data, indent=4, default=str))
-    return case_data
-
-def handle_case_command(args, fetcher: CaseFetcher, analyzer: LocalAnalyzer, sheet_writer: Optional[SheetWriter]):
-    """Handle the 'case' subcommand logic."""
-    if sheet_writer and sheet_writer.case_exists(args.case_number):
-         logger.info(f"Case {args.case_number} already exists in the sheet. Skipping.")
-         return
-    process_case(args.case_number, fetcher, analyzer, sheet_writer)
-
-def handle_cases_command(args, fetcher: CaseFetcher, analyzer: LocalAnalyzer, sheet_writer: Optional[SheetWriter]):
+def handle_cases_command(args, fetcher: CaseFetcher, sheet_writer: SheetWriter):
     """Handle the 'cases' subcommand logic."""
     try:
         case_numbers = fetcher.fetch_cases(args.start_date, args.end_date, args.product)
-        print(f"DEBUG CASE LIST: {json.dumps(case_numbers, indent=4, default=str)}")
+        if args.verbose:
+            print(f"DEBUG CASE LIST: {json.dumps(case_numbers, indent=4, default=str)}")
         logger.info(f"Found {len(case_numbers)} cases.")
         
-        existing_cases = set()
-        if sheet_writer:
-             existing_cases = sheet_writer.get_existing_case_numbers()
-             logger.info(f"Loaded {len(existing_cases)} existing cases from sheet.")
+        existing_cases = sheet_writer.get_existing_case_numbers()
+        logger.info(f"Loaded {len(existing_cases)} existing cases from sheet.")
 
         cases_to_write = []
-        BATCH_SIZE = 1
+        BATCH_SIZE = 100
+        total_cases = len(case_numbers)
 
-        for case_number in case_numbers:
-            if sheet_writer and str(case_number) in existing_cases:
+        for i, case_number in enumerate(case_numbers, 1):
+            if str(case_number) in existing_cases:
                 logger.info(f"Case {case_number} already exists in the sheet. Skipping.")
                 continue
 
             logger.info(f"Processing case: {case_number}")
-            case_data = process_case(case_number, fetcher, analyzer, sheet_writer, write_to_sheet=False)
+            case_data = process_case(case_number, fetcher, verbose=args.verbose)
             
-            if case_data and 'analysis' in case_data:
+            if case_data:
                 cases_to_write.append(case_data)
                 
-                if sheet_writer and len(cases_to_write) >= BATCH_SIZE:
+                if len(cases_to_write) >= BATCH_SIZE:
                     logger.info(f"Batch limit reached. Writing {len(cases_to_write)} cases to sheet...")
                     sheet_writer.batch_write_analysis(cases_to_write)
                     cases_to_write = []
+                    logger.info(f"Progress: Processed {i}/{total_cases}. Remaining: {total_cases - i}")
             
             # Since we processed this case, we can add it to our local set to avoid re-processing 
             # if the same case appears twice in the list for some reason.
-            if sheet_writer:
-                existing_cases.add(str(case_number))
+            existing_cases.add(str(case_number))
 
         # Write any remaining cases
-        if sheet_writer and cases_to_write:
+        if cases_to_write:
             logger.info(f"Writing remaining {len(cases_to_write)} cases to sheet...")
             sheet_writer.batch_write_analysis(cases_to_write)
+            logger.info(f"Progress: Processed {total_cases}/{total_cases}. Remaining: 0")
 
     except Exception as e:
         logger.error(f"Failed to fetch or process cases: {e}")
@@ -152,35 +148,22 @@ def main():
     
     # Validate file paths
     validate_file_path(args.sso_offline_token, "SSO Token")
-    if args.gemini_api_key:
-        validate_file_path(args.gemini_api_key, "Gemini API Key")
-
-    if args.service_account:
-        validate_file_path(args.service_account, "Service Account")
+    validate_file_path(args.service_account, "Service Account")
     
     try:
         # Initialize Components
         fetcher = CaseFetcher(token_file_path=args.sso_offline_token)
-        # analyzer = CaseAnalyzer(api_key_path=args.gemini_api_key)
-        analyzer = LocalAnalyzer()
+        sheet_writer = SheetWriter(
+            service_account_path=args.service_account,
+            spreadsheet_name=args.spreadsheet_name,
+            worksheet_name=args.worksheet_name
+        )
         
-        sheet_writer = None
-        if args.service_account:
-            try:
-                sheet_writer = SheetWriter(
-                    service_account_path=args.service_account,
-                    spreadsheet_name=args.spreadsheet_name,
-                    worksheet_name=args.worksheet_name
-                )
-            except Exception as e:
-                logger.error(f"Failed to initialize SheetWriter: {e}")
-                # We can continue without writing to sheets if it fails
-
         # Dispatch commands
         if args.command == "case":
-            handle_case_command(args, fetcher, analyzer, sheet_writer)
+            handle_case_command(args, fetcher, sheet_writer)
         elif args.command == "cases":
-            handle_cases_command(args, fetcher, analyzer, sheet_writer)
+            handle_cases_command(args, fetcher, sheet_writer)
             
     except Exception as e:
         logger.critical(f"Application failed: {e}")
